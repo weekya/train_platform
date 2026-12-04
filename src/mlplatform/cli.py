@@ -347,8 +347,6 @@ def cmd_dataset(args: argparse.Namespace) -> int:
         out(f"  尺寸  : 宽 {s['width_range']} 高 {s['height_range']}")
         if s["per_class"]:
             out(f"  类别分布: {json.dumps(s['per_class'], ensure_ascii=False)}")
-        if ds.meta.get("tiling"):
-            out(f"  裁减信息: {json.dumps(ds.meta['tiling'].get('summary', {}), ensure_ascii=False)}")
         return 0
     if args.action == "images":
         ds = Dataset(project, args.dataset)
@@ -386,15 +384,6 @@ def cmd_dataset(args: argparse.Namespace) -> int:
             out(f"[error] {exc}")
             return 2
         out(f"✔ 关系规则作业已创建：{job['id']}（环境 {job.get('env')}）")
-        return _wait_and_report(project, job) if args.wait else 0
-    if args.action == "tile":
-        job = commands.start_tile_job(
-            project, source_dataset=args.dataset, imgsz=args.imgsz,
-            target_dataset=args.target, name=args.name, images=args.images or "all",
-            overlap=args.overlap, min_contain=args.min_contain, max_tile=args.max_tile,
-            oversize=args.oversize, pad_to_tile=args.pad, keep_empty=args.keep_empty,
-        )
-        out(f"✔ 裁减作业已创建：{job['id']}")
         return _wait_and_report(project, job) if args.wait else 0
     if args.action == "recompute":
         ds = Dataset(project, args.dataset)
@@ -472,25 +461,13 @@ def cmd_label(args: argparse.Namespace) -> int:
         }
         labeler["weights"] = ""
     refine = {"weights": args.refine_weights, "imgsz": args.sam_imgsz} if args.refine_weights else None
-    tile = None
-    if args.tile_imgsz:
-        tile = {
-            "imgsz": int(args.tile_imgsz),
-            "name": args.tile_name or f"{args.dataset} @ {args.tile_imgsz}px",
-            "overlap": args.tile_overlap,
-            "min_contain": args.tile_min_contain,
-            "max_tile": args.tile_max_tile,
-            "oversize": args.tile_oversize,
-            "pad_to_tile": args.tile_pad,
-        }
-        tile = {k: v for k, v in tile.items() if v is not None}
     images: Any = "all"
     if args.images and str(args.images).strip().lower() != "all":
         images = [s.strip() for s in str(args.images).split(",") if s.strip()]
     job = commands.start_label_job(
         project, dataset=args.dataset, labeler=labeler,
         images=images, overwrite=args.overwrite, batch=args.batch,
-        refine=refine, tile=tile,
+        refine=refine,
     )
     out(f"✔ 标注作业已创建：{job['id']}（环境 {job.get('env')}）")
     out(f"  数据集: {args.dataset}  模型: {backend.model_id}  图片: {args.images or 'all'}")
@@ -1083,9 +1060,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_proj.set_defaults(func=cmd_project)
 
     # dataset
-    p_ds = sub.add_parser("dataset", help="数据集：创建 / 上传 / 划分 / 裁减")
+    p_ds = sub.add_parser("dataset", help="数据集：创建 / 上传 / 划分 / 类别")
     p_ds.add_argument("action", choices=["list", "create", "upload", "import", "show", "images",
-                                         "split", "classes", "tile", "relate", "recompute", "delete"])
+                                         "split", "classes", "relate", "recompute", "delete"])
     p_ds.add_argument("-p", "--project")
     p_ds.add_argument("--dataset")
     p_ds.add_argument("--name")
@@ -1103,14 +1080,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_ds.add_argument("--image")
     p_ds.add_argument("--add")
     p_ds.add_argument("--filter")
-    p_ds.add_argument("--imgsz", type=int, default=640)
-    p_ds.add_argument("--target")
-    p_ds.add_argument("--overlap", type=float)
-    p_ds.add_argument("--min-contain", dest="min_contain", type=float)
-    p_ds.add_argument("--max-tile", dest="max_tile", type=int)
-    p_ds.add_argument("--oversize")
-    p_ds.add_argument("--pad", action="store_true")
-    p_ds.add_argument("--keep-empty", dest="keep_empty", action="store_true")
     p_ds.add_argument("--wait", action="store_true")
     p_ds.add_argument("--no-raw", dest="no_raw", action="store_true", help="不保留上传原图")
     p_ds.add_argument("--rule", action="append", default=[],
@@ -1158,13 +1127,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_label.add_argument("--vlm-concurrency", dest="vlm_concurrency", type=int)
     p_label.add_argument("--vlm-rate", dest="vlm_rate", type=int,
                          help="每分钟请求上限（0=不限）")
-    p_label.add_argument("--tile-imgsz", dest="tile_imgsz", type=int)
-    p_label.add_argument("--tile-name", dest="tile_name")
-    p_label.add_argument("--tile-overlap", dest="tile_overlap", type=float)
-    p_label.add_argument("--tile-min-contain", dest="tile_min_contain", type=float)
-    p_label.add_argument("--tile-max-tile", dest="tile_max_tile", type=int)
-    p_label.add_argument("--tile-oversize", dest="tile_oversize")
-    p_label.add_argument("--tile-pad", dest="tile_pad", action="store_true")
     p_label.add_argument("--wait", action="store_true")
     p_label.set_defaults(func=cmd_label)
 

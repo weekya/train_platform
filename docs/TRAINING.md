@@ -157,10 +157,12 @@ CLI 里用 `--param key=value` 传任意参数：`--param lr0=0.005 --param clos
 ```
 导入大图数据集（1280×960，目标 40~110px）
   → 自动标注（imgsz 640 或 VLM/SAM）
-  → 勾选「标注后按 imagz 裁减」（imagz=640，overlap 0.2）
-  → 新数据集（每个目标在某个 640 窗口里完整出现，分辨率不损失）
-  → 训练（imgsz 640）
+  → 训练（imgsz 640 起步，效果不够再往上调）
 ```
+
+平台不改变图片本身的分辨率：训练/推理时的缩放与补边由框架按 letterbox 等比完成。
+目标在整图缩小后像素太少时，优先提高 `imgsz`，或先把大图按业务窗口切成小图
+（外部工具切好后再用 `bin/tp dataset import --from-dir` 导入）再走标注流程。
 
 ### 7.2 从检测到分割
 
@@ -181,7 +183,7 @@ VLM 线上接口打框 → 人工修正（标注编辑器）→ 训练小模型 
 |---|---|
 | `No labels found` | 检查数据集是否有标签（`bin/tp dataset show`），或该 split 没图片（会自动补 val） |
 | mAP 一直是 0 | 从零训练通常需要几十轮；确认类别映射正确、验证集里确实有目标 |
-| 训练很慢 | `device=0`、`batch` 调大、`cache=ram`、`workers` 调大；大图先裁减 |
-| 显存不足 | 降低 `batch`/`imgsz`，或把大图裁小 |
+| 训练很慢 | `device=0`、`batch` 调大、`cache=ram`、`workers` 调大；或把大图切成小图再建数据集 |
+| 显存不足 | 降低 `batch`/`imgsz`，或改用更小的图片 |
 | 取消后 GPU 仍被占 | `bin/tp job cancel` 会杀进程组；确认 `ps aux | grep mlplatform.stages` 无残留 |
 | 评估每类指标为空 | 该类在验证集里没有实例（或没有预测），不是 bug |

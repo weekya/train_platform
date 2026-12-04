@@ -5,7 +5,6 @@
         <select v-model="filters.kind" style="width: 130px">
           <option value="">全部类型</option>
           <option value="label">自动标注</option>
-          <option value="tile">裁减</option>
           <option value="relation">关系规则</option>
           <option value="train">训练</option>
           <option value="evaluate">评估</option>

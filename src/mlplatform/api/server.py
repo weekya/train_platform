@@ -137,25 +137,11 @@ class LabelRun(BaseModel):
     overwrite: bool = False
     batch: int | None = None
     refine: dict[str, Any] | None = None
-    tile: dict[str, Any] | None = None
 
 
 class RelationRun(BaseModel):
     images: Any = "all"
     rules: list[dict[str, Any]] = Field(default_factory=list)
-
-
-class TileRun(BaseModel):
-    imgsz: int = 640
-    name: str | None = None
-    target_dataset: str | None = None
-    images: Any = "all"
-    overlap: float | None = None
-    min_contain: float | None = None
-    max_tile: int | None = None
-    oversize: str | None = None
-    pad_to_tile: bool = False
-    keep_empty: bool = False
 
 
 class TrainRun(BaseModel):
@@ -395,7 +381,6 @@ def create_app(token: str | None = None) -> FastAPI:
         data["labelers"] = _labelers_catalog()
         data["defaults"] = {
             "labeling": config.get("labeling", {}),
-            "tiling": config.get("tiling", {}),
             "training": config.get("training", {}),
             "evaluation": config.get("evaluation", {}),
             "images": config.get("images", {}),
@@ -739,7 +724,7 @@ def create_app(token: str | None = None) -> FastAPI:
         job = commands.start_label_job(
             project, dataset=did, labeler=labeler, images=body.images,
             task=body.task, overwrite=body.overwrite, batch=body.batch,
-            refine=body.refine, tile=body.tile,
+            refine=body.refine,
         )
         return {"job": job}
 
@@ -748,17 +733,6 @@ def create_app(token: str | None = None) -> FastAPI:
         project, ds = get_dataset(pid, did)
         job = commands.start_relation_job(
             project, dataset=did, rules=body.rules, images=body.images)
-        return {"job": job}
-
-    @app.post("/api/projects/{pid}/datasets/{did}/tile")
-    def api_dataset_tile(pid: str, did: str, body: TileRun) -> dict[str, Any]:
-        project, ds = get_dataset(pid, did)
-        job = commands.start_tile_job(
-            project, source_dataset=did, imgsz=body.imgsz, target_dataset=body.target_dataset,
-            name=body.name, images=body.images, overlap=body.overlap,
-            min_contain=body.min_contain, max_tile=body.max_tile, oversize=body.oversize,
-            pad_to_tile=body.pad_to_tile, keep_empty=body.keep_empty,
-        )
         return {"job": job}
 
     # ---- 作业 --------------------------------------------------------

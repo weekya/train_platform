@@ -43,7 +43,7 @@ envs:
     kind: conda-prefix
     path: envs/prefixes/label_system
     role: label
-    description: 自动标注与数据生成：detect / pose 本地权重、SAM 细化、VLM 调用、imgz 自适应裁减
+    description: 自动标注与数据生成：detect / pose 本地权重、SAM 细化、VLM 调用、关系类别规则
     recipe: envs/recipes/label_system.sh
     tags: [in-project, gpu, labeling]
 

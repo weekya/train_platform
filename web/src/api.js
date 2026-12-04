@@ -69,7 +69,6 @@ export const api = {
   setSplit: (pid, did, name, split) => request(`${P(pid)}/datasets/${did}/images/${encodeURIComponent(name)}/split`, { method: 'POST', body: { split } }),
   deleteImage: (pid, did, name) => request(`${P(pid)}/datasets/${did}/images/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   runLabel: (pid, did, body) => request(`${P(pid)}/datasets/${did}/label`, { method: 'POST', body }),
-  runTile: (pid, did, body) => request(`${P(pid)}/datasets/${did}/tile`, { method: 'POST', body }),
   runRelation: (pid, did, body) => request(`${P(pid)}/datasets/${did}/relate`, { method: 'POST', body }),
 
   // 即刻推理（试跑）：不建数据集、不进队列

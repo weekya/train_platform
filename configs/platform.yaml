@@ -39,17 +39,6 @@ platform:
     preview_max_side: 1400
     batch: 16                 # 批量推理的批大小
 
-  tiling:                     # imgz 自适应裁减默认参数
-    enabled: true
-    default_imgsz: 640
-    overlap: 0.2              # 相邻窗口重叠比例
-    min_contain: 0.6          # 目标被窗口保留的最小比例（低于则丢弃该标注）
-    max_tile: 1536            # 窗口上限（目标比 imagz 大时放大窗口，最多到这里）
-    align: 32                 # 窗口尺寸对齐（训练尺寸通常是 32 的倍数）
-    oversize: expand          # expand（放大窗口）| downscale（整图等比缩放）| skip（跳过）
-    pad_to_tile: false        # 是否把裁减结果补边到正方形 imagz
-    min_tile: 64
-
   training:
     default_model: yolo11n.pt
     epochs: 100

@@ -38,7 +38,6 @@ __all__ = [
     "clip_polygon",
     "contain_ratio",
     "box_iou",
-    "crop_items",
     "remap_classes",
     "count_items",
 ]
@@ -398,74 +397,6 @@ def box_iou(a: Sequence[float], b: Sequence[float]) -> float:
         return 0.0
     union = _box_area(a) + _box_area(b) - inter
     return inter / union if union > 0 else 0.0
-
-
-# --------------------------------------------------------------------------- #
-# 裁减时的标注变换
-# --------------------------------------------------------------------------- #
-def crop_items(
-    items: Iterable[dict[str, Any]],
-    window: Sequence[float],
-    min_contain: float = 0.6,
-    keep_keypoints: bool = True,
-) -> list[dict[str, Any]]:
-    """把整图标注变换到裁减窗口的局部坐标。
-
-    - 框：按保留比例（与窗口的交集 / 原框面积）过滤，保留它的可见部分；
-    - 多边形：裁剪到窗口内，按面积比例过滤；
-    - 关键点：只保留窗口内可见的点，全部不可见则丢弃该条目。
-    """
-    x0, y0, x1, y1 = [float(v) for v in window]
-    w, h = max(1.0, x1 - x0), max(1.0, y1 - y0)
-    out: list[dict[str, Any]] = []
-    for item in items:
-        box = item_box(item)
-        if not box:
-            continue
-        ratio = contain_ratio(box, [x0, y0, x1, y1])
-        poly = item.get("polygon")
-        kps = item.get("keypoints")
-        new_item: dict[str, Any] = {"cls": int(item.get("cls", 0)), "box": None,
-                                    "polygon": None, "keypoints": None,
-                                    "conf": item.get("conf")}
-        if poly:
-            clipped = clip_polygon(poly, [x0, y0, x1, y1])
-            if len(clipped) >= 3:
-                src_area = polygon_area(poly)
-                dst_area = polygon_area(clipped)
-                if src_area > 0 and dst_area / src_area < min_contain:
-                    continue
-                new_item["polygon"] = [[px - x0, py - y0] for px, py in clipped]
-                new_item["box"] = polygon_to_box(new_item["polygon"])
-        elif keep_keypoints and kps:
-            new_kps = []
-            visible = 0
-            for kp in kps:
-                kx, ky = float(kp[0]), float(kp[1])
-                v = int(round(kp[2])) if len(kp) > 2 else 2
-                if v > 0 and x0 <= kx <= x1 and y0 <= ky <= y1:
-                    new_kps.append([kx - x0, ky - y0, v])
-                    visible += 1
-                else:
-                    new_kps.append([min(w, max(0.0, kx - x0)), min(h, max(0.0, ky - y0)), 0])
-            if visible == 0:
-                continue
-            new_item["keypoints"] = new_kps
-        if new_item["box"] is None:
-            if ratio < min_contain:
-                continue
-            nx1, ny1 = max(0.0, box[0] - x0), max(0.0, box[1] - y0)
-            nx2, ny2 = min(w, box[2] - x0), min(h, box[3] - y0)
-            if nx2 - nx1 < 1 or ny2 - ny1 < 1:
-                continue
-            new_item["box"] = [nx1, ny1, nx2, ny2]
-        # 兜底：用变换后的框重新算一次，确保落在窗口内
-        bx1, by1, bx2, by2 = new_item["box"]
-        new_item["box"] = [max(0.0, bx1), max(0.0, by1), min(w, bx2), min(h, by2)]
-        if new_item["box"][2] - new_item["box"][0] < 1 or new_item["box"][3] - new_item["box"][1] < 1:
-            continue
-        out.append(new_item)
-    return out
 
 
 def remap_classes(items: Iterable[dict[str, Any]], mapping: dict[int, int]) -> list[dict[str, Any]]:

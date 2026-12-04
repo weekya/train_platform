@@ -124,6 +124,39 @@ class EvalOutcome:
 **不放进实现的**：作业状态机、进度写盘、取消检查——那些在 `StageContext`（`ctx`）里，
 三个阶段共用，实现只需调 `ctx.progress()` / `ctx.log()` / `ctx.detail()`。
 
+### 4.1 预处理分工（谁做归一化 / 缩放 / 坐标还原）
+
+**约定**：实现层只做框架不做的那一步。归一化、缩放、补边、坐标还原**全归框架内部**。
+
+| 步骤 | 归谁 | 依据 |
+|---|---|---|
+| `0-255 → 0-1`、`HWC → CHW` | **实现层**（唯一允许碰像素的地方） | 框架不接原始 PIL 图 |
+| 归一化（mean/std） | 框架内部 | ultralytics predictor / torchvision `model.transform` |
+| 缩放 + 补边 | 框架内部 | ultralytics `LetterBox`；torchvision `min_size/max_size` / `fixed_size` |
+| 框坐标还原到原图 | 框架内部 | ultralytics `scale_boxes`；torchvision `transform.postprocess` |
+| 平台参数 `imgsz` | 接到框架入口 | 例如 `model.transform.min_size/max_size`，**不要自己 Resize** |
+
+按"模型怎么吃图"分三类，预处理责任一致：
+
+| 类别 | 例子 | 归一化/缩放谁做 |
+|---|---|---|
+| 传图片路径给框架 | yolo11-* / yolov8-* / rtdetr / sam-segment（13 条） | 框架内部（我们零像素操作） |
+| 走线上 HTTP 接口 | vlm-remote | 自己等比缩到 `max_side` 后 base64（没有框架可托管） |
+| **自己接张量** | torchvision-detect | 框架内部 `model.transform`；我们只调 `to_model_input()` |
+
+共享实现只有一处：`impl/framework/tensor.py::to_model_input(image, device)`。
+**加张量式框架（ONNX / TensorRT engine / MMDetection …）时调它，不要手搓
+`Resize + Normalize`。**
+
+守卫：`tests/test_impl.py::test_impls_never_hand_roll_preprocessing` 扫描 `impl/` 下
+所有文件，出现 `transforms.Normalize(` / `transforms.Resize(` / `cv2.resize` /
+`F.interpolate(` 即失败（`framework/tensor.py` 是唯一豁免）。
+
+> 事故记录：torchvision 实现最初自己写了 `Resize((imgsz,imgsz)) + Normalize(ImageNet)`，
+> 框架内部又归一化一次 → 喂进卷积的均值偏到 −3 ~ −6 倍，同一张 COCO 图从
+> 4 个框（person 0.99 / bus 0.99）退化成 **0 个框**。随机权重下完全看不出来，
+> 只有加载真权重才暴露。
+
 ## 5. 三层各改什么
 
 | 你想做的事 | 改哪里 |
@@ -225,7 +258,7 @@ configs/models/_impls.yaml                      # 改：加一行映射
 
 好处：换一个能训练的框架时，stage 不用再改；记录里的参数也不会掺进框架内部键。
 
-### 接入新框架时踩到的 4 个坑（已修，且都补了测试）
+### 接入新框架时踩到的 5 个坑（已修，且都补了测试）
 
 | 坑 | 现象 | 结论 |
 |---|---|---|
@@ -233,6 +266,7 @@ configs/models/_impls.yaml                      # 改：加一行映射
 | **falsy 参数** | `float(spec.get("conf") or 0.25)` 把合法的 `conf=0.0` 吞成 0.25 | 用 `is not None` 判断，别用 `or` 兜底数值 |
 | **model.yaml 写坏** | 多行 `notes` 里出现 `": "` → YAML 解析失败 → 模型**从 catalog 静默消失** | `impl.validate()` 现在校验每个目录的 model.yaml 能解析且 `id` 与目录名一致，`bin/tp doctor` 会报 |
 | **权重可得性** | `download.pytorch.org` 在受限网络返回 403 | 实现层不做自动下载，给出"把 .pth 放进 weights/pretrained/"的明确提示；联调可用 `weights: random` |
+| **预处理重复** | 自己 `Resize+Normalize`，框架内部又做一遍 → 真权重下框数从 4 变 0 | 归一化/缩放/坐标还原全交框架，实现层只留 `to_model_input()`；见 4.1，有守卫测试 |
 
 ### 验证结果
 
@@ -247,3 +281,12 @@ bin/tp label run -p demo --dataset <ds> --model torchvision-detect --weights ran
 
 真实权重下（把官方 `.pth` 放进 `weights/pretrained/`）即可产出正常检测框；
 随机权重只能验证管线，日志会打 WARNING 说明这一点。
+
+实测（`ssdlite320_mobilenet_v3_large_coco`，conf 0.3）：
+
+```
+bus.jpg    -> bus 0.985 + person 0.989 / 0.863 / 0.629
+zidane.jpg -> person 0.971 / 0.853
+```
+
+框已是原图像素坐标（bus 框 `[22,239,802,757]` 落在 810×1080 内），写盘归一化正确。

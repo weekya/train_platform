@@ -1,7 +1,6 @@
 """阶段 worker 入口：在**各自独立的 conda 环境**里执行一个作业。
 
     <env>/bin/python -m mlplatform.stages label    --job-dir <job 目录>
-    <env>/bin/python -m mlplatform.stages tile     --job-dir <job 目录>
     <env>/bin/python -m mlplatform.stages train    --job-dir <job 目录>
     <env>/bin/python -m mlplatform.stages evaluate --job-dir <job 目录>
 
@@ -30,7 +29,7 @@ def _install_signal_handlers(ctx: StageContext) -> None:
     signal.signal(signal.SIGINT, handler)
 
 
-STAGES = ("label", "tile", "relation", "train", "evaluate")
+STAGES = ("label", "relation", "train", "evaluate")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -50,8 +49,6 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.stage == "label":
             from .label import run
-        elif args.stage == "tile":
-            from .tile import run
         elif args.stage == "relation":
             from .relation import run
         elif args.stage == "train":

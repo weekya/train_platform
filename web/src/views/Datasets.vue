@@ -45,7 +45,6 @@
                 <div class="row tight" style="flex-wrap: nowrap">
                   <button class="tiny" @click="open(ds)">图片列表</button>
                   <button class="tiny" @click="navigate(`label/${ds.id}`)">自动标注</button>
-                  <button class="tiny" @click="openTile(ds)">裁减</button>
                   <button class="tiny danger" @click="remove(ds)">删除</button>
                 </div>
               </td>
@@ -77,7 +76,7 @@
           </select>
         </label>
         <label class="check" style="margin-bottom: 8px">
-          <input type="checkbox" v-model="keepRaw" /> 保留原图（便于换 imagz 重新裁减）
+          <input type="checkbox" v-model="keepRaw" /> 保留原图（raw/ 目录留一份上传时的原始文件）
         </label>
       </div>
       <div class="dropzone" :class="{ over: dragOver }" @dragover.prevent="dragOver = true"
@@ -164,44 +163,6 @@
         </button>
       </template>
     </Modal>
-
-    <!-- 裁减 -->
-    <Modal v-if="tileTarget" :title="`按 imagz 裁减 · ${tileTarget.name}`" @close="tileTarget = null">
-      <div class="stack">
-        <div class="form-grid">
-          <label class="field">imagz（裁减窗口）
-            <input type="number" v-model.number="tileForm.imgsz" min="64" step="32" />
-          </label>
-          <label class="field">重叠比例
-            <input type="number" v-model.number="tileForm.overlap" min="0" max="0.9" step="0.05" />
-          </label>
-          <label class="field">最小保留比例
-            <input type="number" v-model.number="tileForm.min_contain" min="0" max="1" step="0.05" />
-          </label>
-          <label class="field">窗口上限 max_tile
-            <input type="number" v-model.number="tileForm.max_tile" min="64" step="32" />
-          </label>
-          <label class="field">目标比 imagz 大时
-            <select v-model="tileForm.oversize">
-              <option value="expand">放大窗口装下目标（推荐）</option>
-              <option value="downscale">整图等比缩放</option>
-              <option value="skip">跳过该图</option>
-            </select>
-          </label>
-          <label class="field">新数据集名称
-            <input v-model="tileForm.name" />
-          </label>
-        </div>
-        <div class="small faint">
-          规则：图片不超过 imagz 时不裁；目标比 imagz 大时把窗口放大到能完整装下（最多 max_tile）；
-          目标比 imagz 小时按 imagz 切窗并平移避开目标。只裁不缩，训练分辨率不受影响。
-        </div>
-      </div>
-      <template #foot>
-        <button class="ghost" @click="tileTarget = null">取消</button>
-        <button class="primary" :disabled="busy" @click="startTile">开始裁减</button>
-      </template>
-    </Modal>
   </div>
 </template>
 
@@ -238,12 +199,9 @@ const maxUploadMb = computed(() => props.meta?.web?.max_upload_mb || 512)
 const createForm = reactive({ name: '', task: '', classes: '', description: '', autoDiscover: false })
 const importForm = reactive({ path: '', name: '', classes: '' })
 
-const tileTarget = ref(null)
-const tileForm = reactive({ imgsz: 640, overlap: 0.2, min_contain: 0.6, max_tile: 1536, oversize: 'expand', name: '' })
 
 function sourceLabel(ds) {
   const kind = ds.source?.kind
-  if (kind === 'tile') return '裁减产物'
   if (kind === 'import') return '导入'
   if (kind === 'upload') return '上传'
   return '本地'
@@ -336,26 +294,6 @@ async function doUpload(files) {
     uploading.value = false
     uploadProgress.value = ''
   }
-}
-
-function openTile(ds) {
-  tileTarget.value = ds
-  tileForm.imgsz = 640
-  tileForm.name = `${ds.name} @ 640px`
-}
-
-async function startTile() {
-  busy.value = true
-  try {
-    const job = await api.runTile(props.projectId, tileTarget.value.id, {
-      imgsz: tileForm.imgsz, overlap: tileForm.overlap, min_contain: tileForm.min_contain,
-      max_tile: tileForm.max_tile, oversize: tileForm.oversize, name: tileForm.name,
-    })
-    tileTarget.value = null
-    toast(`裁减作业已创建：${job.job.id}（在「作业日志」里看进度）`, 'ok')
-    navigate('jobs')
-  } catch (e) { toast('创建失败：' + e.message, 'err') }
-  finally { busy.value = false }
 }
 
 async function remove(ds) {

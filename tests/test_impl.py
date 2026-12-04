@@ -230,35 +230,42 @@ def test_torchvision_missing_weights_gives_actionable_error():
         raise AssertionError("权重缺失时必须报错")
 
 
-def test_torchvision_predict_conversion():
-    """框坐标缩放 + 置信度过滤 + COCO 名字映射 + 空洞类别丢弃，全部用桩模型验证。"""
+def _stub_labeler(out, conf=0.5, imgsz=320):
+    """跳过模型加载的标注器桩：model 可调用、names 用 COCO、其余字段照抄真实对象。"""
     from mlplatform.impl.torchvision_detect import COCO_NAMES, TorchvisionLabeler
 
-    import torch
-
-    class _StubOut:
-        def __init__(self):
-            # 模型在 320x320 上推理；原图假设 640x480 -> 缩放比 x2 / x1.5
-            self.data = {
-                "boxes": torch.tensor([[0.0, 0.0, 100.0, 100.0],      # person，分数够
-                                       [10.0, 10.0, 50.0, 50.0],      # bus，分数不够
-                                       [0.0, 0.0, 20.0, 20.0]]),     # 空洞类别（N/A）
-                "scores": torch.tensor([0.9, 0.1, 0.8]),
-                "labels": torch.tensor([1, 6, 12]),
-            }
-
-        def get(self, key, default=None):
-            return self.data.get(key, default)
-
-    labeler = TorchvisionLabeler.__new__(TorchvisionLabeler)   # 跳过真正加载模型
+    labeler = TorchvisionLabeler.__new__(TorchvisionLabeler)
     labeler.device = "cpu"
-    labeler.conf = 0.5
-    labeler.imgsz = 320
+    labeler.conf = conf
+    labeler.imgsz = imgsz
     labeler.names = COCO_NAMES
     labeler.failures = {}
     labeler.warnings = []
-    labeler.model = lambda tensor: [_StubOut()]
+    labeler.model = out
+    return labeler
 
+
+def test_torchvision_predict_conversion():
+    """置信度过滤 + COCO 名字映射 + 空洞类别丢弃 + 框裁剪到原图内（桩模型验证）。
+
+    注意坐标口径：框架的 ``transform.postprocess`` 已经把框还原到**原图像素**，
+    实现层不做任何换算——这条是回归重点（曾按 input/imgsz 二次缩放）。
+    """
+    import torch
+
+    class _StubOut:
+        def get(self, key, default=None):
+            return {
+                "boxes": torch.tensor([[0.0, 0.0, 200.0, 150.0],       # person，分数够
+                                       [10.0, 10.0, 50.0, 50.0],       # bus，分数不够
+                                       [0.0, 0.0, 20.0, 20.0],         # 空洞类别（N/A）
+                                       [-30.0, -10.0, 700.0, 500.0],   # 越界，要被裁到图内
+                                       [100.0, 100.0, 100.0, 200.0]]), # 退化（宽 0），丢弃
+                "scores": torch.tensor([0.9, 0.1, 0.8, 0.7, 0.6]),
+                "labels": torch.tensor([1, 6, 12, 3, 1]),
+            }.get(key, default)
+
+    labeler = _stub_labeler(lambda tensor: [_StubOut()])
     from PIL import Image
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
@@ -266,11 +273,113 @@ def test_torchvision_predict_conversion():
         Image.new("RGB", (640, 480)).save(str(path), "JPEG")
         items = labeler._predict_one(path)
 
-    # 只剩 person 那条（bus 分数 0.1 < 0.5；label 12 是 N/A）
-    assert len(items) == 1, items
-    assert items[0]["cls"] == 1 and labeler.names[1] == "person"
-    # 320 -> 640/480 的还原比例：x2 与 x1.5
+    assert [it["cls"] for it in items] == [1, 3], items          # person + car
+    # 框已原图坐标：不做二次缩放，越界的裁到图内
     assert items[0]["box"] == [0.0, 0.0, 200.0, 150.0], items[0]["box"]
+    assert items[1]["box"] == [0.0, 0.0, 640.0, 480.0], items[1]["box"]
+
+
+def test_torchvision_feeds_raw_0_1_tensor():
+    """预处理只到 ToTensor：喂进模型的张量必须在 [0,1] 且保持原图尺寸。
+
+    回归点：曾自己写 ``Resize((imgsz,imgsz)) + Normalize(ImageNet)``，
+    与 ``model.transform`` 内部的归一化叠加——实测均值偏到 -3/-6 倍，COCO 权重上
+    同一张图从 4 个框退化成 0 个框。
+    """
+    captured: dict = {}
+
+    def _stub(tensor):
+        captured["t"] = tensor
+        raise AssertionError  # 拿到张量就够了，不必真跑模型
+
+    labeler = _stub_labeler(_stub)
+    from PIL import Image
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "y.jpg"
+        Image.new("RGB", (640, 480), (128, 128, 128)).save(str(path), "JPEG")
+        try:
+            labeler._predict_one(path)
+        except AssertionError:
+            pass
+
+    t = captured["t"]
+    assert tuple(t.shape) == (1, 3, 480, 640), tuple(t.shape)     # 原图尺寸，没被 Resize
+    assert float(t.min()) >= 0.0 and float(t.max()) <= 1.0, (t.min(), t.max())
+    # 灰度 128 -> 约 0.502；若做过 Normalize 会跑到 -0.5 附近
+    assert abs(float(t.mean()) - 128 / 255) < 0.02, float(t.mean())
+
+
+def test_impls_never_hand_roll_preprocessing():
+    """实现层不得自己做归一化/缩放——那是框架内部的职责。
+
+    约定写在 ``impl/framework/tensor.py``（`docs/IMPL.md` 第 4 节同一份）：
+    归一化、缩放、补边、坐标还原都归框架；实现层只有 ``to_model_input()`` 碰像素。
+    这条测试是它的守卫：任何一个实现手搓 ``Normalize`` / ``Resize`` / ``interpolate``
+    都会在这里失败，而不是等到 COCO 权重上"框变成 0 个"才发现。
+    """
+    root = Path(impl.__file__).resolve().parent      # impl/__init__.py 所在目录
+    assert (root / "base.py").is_file(), f"impl 目录定位失败: {root}"
+    banned = ("transforms.Normalize(", "transforms.Resize(", "cv2.resize",
+              "torch.nn.functional.interpolate", "F.interpolate(")
+    offenders: list[str] = []
+    for path in sorted(root.rglob("*.py")):
+        if path.name == "tensor.py":       # 唯一允许碰像素的文件（只做 ToTensor）
+            continue
+        text = path.read_text(encoding="utf-8")
+        offenders += [f"{path.relative_to(root)}: {token}" for token in banned if token in text]
+    assert not offenders, (
+        "实现层不得自己做预处理（归一化/缩放/补边归框架内部，见 impl/framework/tensor.py）:\n  "
+        + "\n  ".join(offenders))
+
+
+def test_torchvision_imgsz_goes_to_framework_transform():
+    """imgsz 交给 ``model.transform``（min_size/max_size），实现层不再自己 Resize。"""
+    from mlplatform.impl.torchvision_detect import TorchvisionLabeler
+
+    class _Tf:
+        min_size = (800,)
+        max_size = 1333
+        fixed_size = None
+
+    class _Model:
+        transform = _Tf()
+
+    class _Obj:
+        model_name = "fasterrcnn"
+        imgsz = 0
+        warnings: list = []
+        model = _Model()
+
+    obj = _Obj()
+    TorchvisionLabeler._apply_imgsz(obj, 640)
+    assert obj.model.transform.min_size == (640,), obj.model.transform.min_size
+    # 保持模型原本的长边上限比例（1333/800 ≈ 1.67）
+    assert 1050 <= obj.model.transform.max_size <= 1080, obj.model.transform.max_size
+    assert obj.imgsz == 640
+    assert not obj.warnings
+
+
+def test_torchvision_fixed_size_ignores_imgsz_with_warning():
+    """SSDLite 的输入尺寸由架构固定（fixed_size），传别的 imgsz 要告警而不是偷偷改。"""
+    from mlplatform.impl.torchvision_detect import TorchvisionLabeler
+
+    class _Tf:
+        min_size = (320,)
+        max_size = 320
+        fixed_size = (320, 320)
+
+    class _Obj:
+        model_name = "ssdlite320"
+        imgsz = 320
+        warnings: list = []
+        model = type("M", (), {"transform": _Tf()})()
+
+    obj = _Obj()
+    TorchvisionLabeler._apply_imgsz(obj, 640)
+    assert obj.imgsz == 320
+    assert obj.model.transform.min_size == (320,)           # 没被改
+    assert any("imgsz=640" in w for w in obj.warnings), obj.warnings
 
 
 def test_torchvision_conf_zero_is_respected():

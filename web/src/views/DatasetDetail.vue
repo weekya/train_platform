@@ -4,10 +4,8 @@
       <button class="ghost" @click="navigate('datasets')">← 数据集</button>
       <b style="font-size: 15px">{{ dataset.name }}</b>
       <span class="chip muted">{{ dataset.task }}</span>
-      <span class="chip" v-if="dataset.source?.kind === 'tile'">裁减产物</span>
       <span class="spacer" />
       <button class="tiny" @click="navigate(`label/${dataset.id}`)">自动标注</button>
-      <button class="tiny" @click="openTile">按 imagz 裁减</button>
       <button class="tiny ghost" @click="openRelations">关系规则</button>
       <button class="tiny ghost" @click="openClassMeta">类别说明</button>
       <button class="tiny ghost" @click="openClasses">编辑类别</button>
@@ -36,11 +34,6 @@
       <div class="row tight">
         <span v-for="(n, c) in (stats.per_class || {})" :key="c" class="chip info">{{ c }} {{ n }}</span>
         <span v-if="!(stats.per_class && Object.keys(stats.per_class).length)" class="small faint">还没有标注</span>
-      </div>
-      <div class="small faint mt" v-if="dataset.tiling">
-        裁减来源：{{ dataset.tiling.source_dataset }} · imagz {{ dataset.tiling.imagz }}px ·
-        窗口 {{ dataset.tiling.summary?.windows || 0 }} 个 · 模式 {{ JSON.stringify(dataset.tiling.summary?.modes || {}) }}
-        <div v-if="dataset.tiling.summary?.reason_sample" class="mono">{{ dataset.tiling.summary.reason_sample }}</div>
       </div>
       <div class="small faint mt" v-if="dataset.source?.path">来源：<span class="mono">{{ dataset.source.path }}</span></div>
     </section>
@@ -84,10 +77,6 @@
               <td class="small faint">{{ filters.offset + idx + 1 }}</td>
               <td>
                 <b class="mono" style="font-weight: 500">{{ img.name }}</b>
-                <div class="small faint" v-if="img.origin">
-                  <template v-if="img.origin.source_image">来自 {{ img.origin.source_image }}</template>
-                  <template v-if="img.origin.crop"> · 裁减窗口 {{ img.origin.crop.join(',') }}</template>
-                </div>
               </td>
               <td><span class="chip" :class="img.labels ? 'ok' : 'warn'">{{ splitLabel(img.split) }}</span></td>
               <td class="num small">{{ img.width }}×{{ img.height }}</td>
@@ -226,31 +215,6 @@
       </template>
     </Modal>
 
-    <Modal v-if="tileOpen" :title="`按 imagz 裁减 · ${dataset.name}`" @close="tileOpen = false">
-      <div class="stack">
-        <div class="form-grid">
-          <label class="field">imagz
-            <input type="number" v-model.number="tileForm.imgsz" min="64" step="32" />
-          </label>
-          <label class="field">重叠
-            <input type="number" v-model.number="tileForm.overlap" min="0" max="0.9" step="0.05" />
-          </label>
-          <label class="field">最小保留比例
-            <input type="number" v-model.number="tileForm.min_contain" min="0" max="1" step="0.05" />
-          </label>
-          <label class="field">新数据集名
-            <input v-model="tileForm.name" />
-          </label>
-        </div>
-        <div class="small faint">
-          目标比 imagz 大 → 窗口放大装下目标；目标比 imagz 小 → 切窗并平移避开目标；只裁不缩。
-        </div>
-      </div>
-      <template #foot>
-        <button class="ghost" @click="tileOpen = false">取消</button>
-        <button class="primary" :disabled="busy" @click="startTile">开始裁减</button>
-      </template>
-    </Modal>
   </div>
   <div v-else class="loading">加载数据集…</div>
 </template>
@@ -273,14 +237,12 @@ const editing = ref(null)
 const editingItems = ref([])
 const catalog = ref(null)
 const labelers = computed(() => (catalog.value?.labelers || []).filter(l => l.id))
-const tileOpen = ref(false)
 const classesOpen = ref(false)
 const classForm = ref('')
 const relationsOpen = ref(false)
 const relationRules = ref([])
 const classMetaOpen = ref(false)
 const classMetaForm = ref([])
-const tileForm = reactive({ imgsz: 640, overlap: 0.2, min_contain: 0.6, name: '' })
 const filters = reactive({ offset: 0, limit: 20, split: '', q: '' })
 
 const stats = computed(() => dataset.value?.stats || {
@@ -441,21 +403,6 @@ async function saveClasses() {
     await loadImages(filters.offset)
     toast('类别已更新', 'ok')
   } catch (e) { toast('保存失败：' + e.message, 'err') }
-}
-
-function openTile() {
-  tileOpen.value = true
-  tileForm.name = `${dataset.value.name} @ ${tileForm.imgsz}px`
-}
-async function startTile() {
-  busy.value = true
-  try {
-    const job = await api.runTile(props.projectId, props.routeId, { ...tileForm })
-    tileOpen.value = false
-    toast(`裁减作业已创建：${job.job.id}`, 'ok')
-    navigate('jobs')
-  } catch (e) { toast('创建失败：' + e.message, 'err') }
-  finally { busy.value = false }
 }
 
 async function removeDataset() {

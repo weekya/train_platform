@@ -45,7 +45,7 @@ running_time/log/                                    # 日志总目录（唯一�
 |---|---|---|
 | `web` | 无 | FastAPI + uvicorn（`main_system`） |
 | `runner` | 项目 id | 项目调度器（每个项目一个进程） |
-| `job` | 作业 id | 阶段 worker（label / tile / relation / train / evaluate） |
+| `job` | 作业 id | 阶段 worker（label / relation / train / evaluate） |
 | `cli` | 无 | `bin/tp` 每次调用 |
 
 ## 3. 高频 vs 低频

@@ -14,7 +14,7 @@
    领域层        │ projects / datasets / dataview / training /   │
                  │ evaluation / models_store / labels / imaging  │
    执行层        │ jobs.py（作业状态机）+ runner.py（项目调度器） │
-   阶段层        │ stages/{label,tile,train,evaluate}.py         │
+   阶段层        │ stages/{label,relation,train,evaluate}.py     │
    环境层        │ envs/（四个 conda 环境）+ envs.py（探测/选择） │
                  └──────────────────────────────────────────────┘
 ```
@@ -57,7 +57,7 @@
 
 | 作业类型 | 角色 | 环境 |
 |---|---|---|
-| `label` / `tile` | label | `label_system` |
+| `label` / `relation` | label | `label_system` |
 | `train` | train | `train_system` |
 | `evaluate` | test | `test_system` |
 | Web / CLI / 调度器 | main | `main_system` |
@@ -92,7 +92,7 @@ vlm: {base_url, model}          # 项目级 VLM 覆盖
   "name": "底座数据", "task": "detect",
   "classes": ["red", "green", "blue"], "kpt_shape": [17, 3],
   "image_format": "jpg",
-  "source": {"kind": "import|upload|tile", "parent": "ds-...", "job": "job-..."},
+  "source": {"kind": "import|upload", "path": "/data/yolo_ds"},
   "split_ratio": {"train": 0.7, "val": 0.2, "test": 0.1},
   "images": [
     {"name": "train_0000-c7c277.jpg", "split": "train", "width": 640, "height": 640,
@@ -100,7 +100,6 @@ vlm: {base_url, model}          # 项目级 VLM 覆盖
      "labeled_by": "yolo:yolo11n.pt", "labeled_at": "...", "preview": "previews/...",
      "raw": "raw/...", "origin": null, "created_at": "..."}
   ],
-  "tiling": {"source_dataset": "ds-...", "imagz": 640, "summary": {...}},
   "stats": {"images": 80, "labeled": 80, "instances": 236,
             "per_class": {"red": 86}, "splits": {"train": 60, "val": 20, "test": 0},
             "bytes": 1980000, "width_range": [640, 640], "height_range": [640, 640]}
@@ -115,8 +114,7 @@ datasets/<ds>/
 ├── images/<name>.jpg     # 统一格式
 ├── labels/<stem>.txt     # YOLO txt，与图片同名
 ├── previews/<stem>.jpg   # 带标注的预览图
-├── raw/<name>.<ext>      # 上传原图（可关）
-└── tiling_report.json    # 裁减产物才有：逐图裁减决策
+└── raw/<name>.<ext>      # 上传原图（可关）
 ```
 
 ### 4.3 训练 `trainings/<tr>/training.json`

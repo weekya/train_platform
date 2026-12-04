@@ -10,9 +10,9 @@
                                                  │ 排队 + 调度（每个项目一个 runner）
         ┌────────────────────────────────────────┼────────────────────────────────────┐
         │                                        │                                    │
-  label_system（自动标注 / 裁减）          train_system（训练）                test_system（评估）
+  label_system（自动标注）                 train_system（训练）                test_system（评估）
    detect / pose / SAM / VLM                 ultralytics + torch                  mAP / PR / 混淆矩阵
-   imgz 自适应裁减 → 新数据集                                                       预测可视化
+   关系类别规则                                                                   预测可视化
 ```
 
 ---
@@ -32,7 +32,7 @@ bin/tp project create --name 安全帽检测 --task detect --classes person,helm
 bin/tp dataset create -p 安全帽检测 --name 底座数据 --classes person,helmet,vest
 bin/tp dataset upload -p 安全帽检测 --dataset <数据集 id> ./images/
 
-# 4) 自动标注（detect / pose / SAM / VLM 四选一；类别必填，可加 --tile-imgsz 一起裁减）
+# 4) 自动标注（detect / pose / SAM / VLM 四选一；类别必填）
 bin/tp label run -p 安全帽检测 --dataset <数据集 id> \
     --model yolo11-detect --weights yolo11n.pt --classes person,helmet,vest --imgsz 640 --wait
 
@@ -59,7 +59,7 @@ train_platform/
 ├── start.sh / stop.sh            # 启动 / 停止整个平台（Web + 所有项目调度器 + 作业）
 ├── bin/tp                        # 统一入口（零安装，自动挂 PYTHONPATH + 选 main_system 解释器）
 ├── configs/
-│   ├── platform.yaml             # 平台配置：端口、图片格式、标注/裁减/训练默认值、线上 VLM 服务商
+│   ├── platform.yaml             # 平台配置：端口、图片格式、标注/训练/评估默认值、线上 VLM 服务商
 │   ├── vlm/                      # ★ 线上 VLM：一个模型一个目录（model.yaml + prompts.yaml）
 │   └── models/                   # ★ 一个模型（架构族+检测头）一个目录
 │       ├── _common/params.yaml   #   通用训练参数（说明/默认值）
@@ -67,10 +67,10 @@ train_platform/
 │       ├── yolov8-*/  rtdetr-detect/  scratch-*/  sam-segment/
 ├── src/mlplatform/               # 后端（FastAPI + 阶段 worker + CLI）
 │   ├── api/server.py             # HTTP 接口
-│   ├── stages/                   # 在各自 conda 环境里执行：label / tile / train / evaluate
+│   ├── stages/                   # 在各自 conda 环境里执行：label / relation / train / evaluate
 │   ├── labelers/                 # 标注器：yolo / pose / sam / vlm（线上接口）
-│   ├── imaging.py                # 统一转码 + imgz 自适应裁减（只裁不缩）
-│   ├── labels.py                 # YOLO 标签读写 + 裁减时的几何变换
+│   ├── imaging.py                # 图片统一转码（不拉伸，等比缩放 + 框架自己 letterbox）
+│   ├── labels.py                 # YOLO 标签读写 + 几何计算（IoU / 多边形）
 │   ├── datasets.py projects.py models_store.py
 │   ├── dataview.py               # 选择结果 → data.yaml / train.txt / val.txt
 │   ├── jobs.py runner.py         # 作业状态机 + 项目调度器
@@ -116,9 +116,7 @@ train_platform/
 | 项目隔离：数据集/模型/训练记录/评估方法 | 每个项目一个目录，`project.yaml` 定义任务与类别；数据集/权重/记录互不可见 |
 | 上传图片各种格式 → 统一格式 | `imaging.normalize_image`：jpg/png/webp/bmp/tif/gif/ppm… → 统一 `jpg`（可配置）；EXIF 转正、透明铺白、CMYK/调色板/灰度统一 RGB、等比缩放（不拉伸）、内容 sha1 去重 |
 | 模型标注：detect / sam / pose / VLM | `labelers/`：YOLO .pt（detect/segment/pose）、SAM/SAM2/FastSAM（框→掩码、全景分割）、VLM（**线上** OpenAI 兼容接口，本机不跑视觉大模型）；自动标注可再叠加 SAM 轮廓细化 |
-| 指定 imagz（不拉伸） | 图片本身不缩放；`imagz` 只用于推理分辨率与裁减窗口。需要缩放时是等比缩放 + 补边（letterbox） |
-| 大于 imagz 时分析目标大小 | `imaging.plan_tiles`：有标签/检测框时取目标最大边长；目标 > imagz 则放大窗口装下（≤ max_tile），超大时按策略 `expand/downscale/skip` |
-| 目标小于 imagz 则裁减 → 新数据集 | 按 imagz 切窗 + 重叠；窗口自动平移避开目标，并保证每个目标至少被一个窗口完整覆盖；只裁不缩；生成带来源/窗口/模式记录的新数据集 |
+| 指定 imagz（不拉伸） | 图片本身不缩放，`imgsz` 只作为推理分辨率；需要缩放时由框架等比缩放 + 补边（letterbox），绝不拉伸变形 |
 | 创建项目 + 选数据集（全选或手选）训练 | `DatasetPicker`：数据集多选，每项可选「全部」或逐个勾选图片（跨数据集选择会校验类别一致） |
 | 训练模型自由选择 + 参数自由配置 | `configs/models/<族>-<检测头>/`：一个模型一个目录（`model.yaml` 定义权重、`params.yaml` 存参数说明/默认值/不支持项），参数表按检测头过滤，页面自动渲染、后端按该模型校验 |
 | 选数据集 + 权重做检测测试 | 评估作业：mAP50-95 / mAP50 / mAP75 / P / R / 每类 AP + PR/F1/P/R 曲线 + 混淆矩阵 + 预测可视化 |
@@ -134,7 +132,7 @@ train_platform/
 | 环境 | 角色 | 用途 |
 |---|---|---|
 | `main_system` | 启动系统 | FastAPI + 调度器 + CLI；Web 依赖装在这里 |
-| `label_system` | 自动标注 / 数据生成 | detect / pose / SAM 推理、线上 VLM 调用 + imgz 裁减 |
+| `label_system` | 自动标注 / 数据生成 | detect / pose / SAM 推理、线上 VLM 调用、关系类别规则 |
 | `train_system` | 模型训练 | ultralytics 训练，每轮指标实时回传 |
 | `test_system` | 模型评估 | val 指标、曲线、预测可视化 |
 
@@ -154,7 +152,7 @@ train_platform/
 3. worker 只写 `progress.json` / `result.json` / `log.txt`；作业状态机由调度器维护。
 4. 关闭浏览器不影响作业；`./stop.sh` 默认会先取消作业再停调度器（`--keep-jobs` 可保留）。
 
-作业类型 → 环境：`label`/`tile` → `label_system`，`train` → `train_system`，`evaluate` → `test_system`。
+作业类型 → 环境：`label`/`relation` → `label_system`，`train` → `train_system`，`evaluate` → `test_system`。
 
 取消：对 worker 进程组发 SIGTERM，8 秒后 SIGKILL；训练记录/评估记录会同步标记为「已取消」。
 
@@ -179,7 +177,7 @@ bin/tp dataset create -p <p> --name v1 --classes a,b
 bin/tp dataset upload -p <p> --dataset <ds> ./images/          # 任意格式
 bin/tp dataset import -p <p> --from-dir /data/yolo_ds          # 导入已有 YOLO 目录
 bin/tp dataset show -p <p> --dataset <ds>
-bin/tp dataset tile -p <p> --dataset <ds> --imgsz 640 --wait   # imagz 自适应裁减
+bin/tp dataset relate -p <p> --dataset <ds> --rule bottle_on_table:on:bottle:table --wait   # 关系类别
 
 # 标注（--model 指定实现：configs/models/<id>，或 sam-segment / vlm-remote）
 bin/tp label run -p <p> --dataset <ds> --model yolo11-detect --weights yolo11n.pt --classes person,bus
@@ -190,7 +188,6 @@ bin/tp vlm providers                                   # 列出服务商与默�
 bin/tp vlm test --provider dashscope                   # 连接测试（真实调用一次线上接口）
 bin/tp label run -p <p> --dataset <ds> --model vlm-remote --vlm-model-id deepseek-flash --classes person,bus
 bin/tp label run -p <p> --dataset <ds> --model vlm-remote --vlm-model-id deepseek-flash --auto-classes   # 自动发现类别
-bin/tp label run -p <p> --dataset <ds> --model yolo11-detect --weights yolo11n.pt --classes person,bus --tile-imgsz 640 --tile-name v2
 
 # 训练 / 评估
 bin/tp train run -p <p> --dataset <ds>[:img1,img2] --model yolo11n.pt --epochs 100 --param lr0=0.01
@@ -337,9 +334,9 @@ VLM 自己把"桌上的"杯子/瓶子归到关系类别，框也贴合；YOLO �
 
 ## 8. 配置与数据格式
 
-- 平台配置：`configs/platform.yaml`（端口、上传上限、图片统一格式、标注/裁减/训练/评估默认值、VLM）。
+- 平台配置：`configs/platform.yaml`（端口、上传上限、图片统一格式、标注/训练/评估默认值、VLM）。
 - 模型目录：`configs/models/`（一个模型一个目录；通用参数在 `_common/params.yaml`，模型差异在各自的 `params.yaml`）。
-- 数据集元数据：`projects/<p>/datasets/<ds>/dataset.json`（图片清单、划分、类别、来源、统计、裁减信息）。
+- 数据集元数据：`projects/<p>/datasets/<ds>/dataset.json`（图片清单、划分、类别、来源、统计）。
 - 训练记录：`trainings/<tr>/training.json` + `results.csv` + `plots/` + `weights/`。
 - 评估记录：`evaluations/<ev>/evaluation.json` + `plots/` + `predictions/`；
   项目还可以保存「评估方法」预设（`project.yaml` 的 `eval_presets`），页面上可一键套用。
@@ -395,7 +392,7 @@ logging:
 - [`docs/LOGGING.md`](docs/LOGGING.md) —— 全局日志：文件布局、级别、轮转、排障
 - [`docs/IMPL.md`](docs/IMPL.md) —— 模型实现层：模型 id → 实现代码的映射、契约、加模型步骤
 - [`docs/INFERENCE.md`](docs/INFERENCE.md) —— 推理能力：即刻推理/作业推理、接口、支持的格式与边界
-- [`docs/LABELING.md`](docs/LABELING.md) —— 标注器、imgz 自适应裁减规则、人工修正
+- [`docs/LABELING.md`](docs/LABELING.md) —— 标注器、类别映射、VLM 标注、关系类别、人工修正
 - [`docs/TRAINING.md`](docs/TRAINING.md) —— 数据选择、训练参数、评估指标
 - [`envs/README.md`](envs/README.md) —— 四个环境的实测事实与重建方法
 
@@ -411,9 +408,9 @@ logging:
 本地已有 `FastSAM-s.pt`（全景分割，可做 SAM 细化）。`sam2.1_t.pt` 等需要下载后放进
 `weights/pretrained/`；SAM 只做「框 → 掩码」，类别来自检测器或 VLM。
 
-**Q：为什么标注作业显示「目标比 imagz 大」？**
-说明数据集里有目标尺寸超过 imagz 的图片。平台会把裁减窗口放大到能完整装下目标（≤ `max_tile`），
-并在新数据集的 `tiling_report.json` 里记录每张图的决策；可以把 `max_tile` 调大或直接提高 imagz。
+**Q：小目标检测效果差怎么办？**
+提高标注与训练的 `imgsz`，或把大图预先切成小图后再建数据集——平台不会替你改变图片分辨率，
+缩放在训练/推理时由框架按 letterbox 等比完成，小目标在缩小后的整图里只会更小。
 
 **Q：页面打不开 / 端口冲突？**
 `./stop.sh` 后 `./start.sh --port 9000`；`running_time/log/startup.log` 有完整启动日志。网页只是前端，

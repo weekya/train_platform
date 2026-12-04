@@ -9,6 +9,7 @@ envs/_facts.yaml
 
 # ---- 预训练权重（按需下载 / 手工放入）----
 weights/pretrained/*.pt
+weights/pretrained/*.pth
 
 # ---- 项目里的数据与产物（体积大、可重建）----
 #    只保留项目元信息和启停脚本，data/model/记录都不进 git

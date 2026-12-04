@@ -50,8 +50,8 @@
         <tbody>
           <tr><td>启动系统</td><td class="mono">web / runner / cli</td><td class="mono">main_system</td>
             <td>FastAPI + 调度器 + 命令行，所有环境不可用时的兜底</td></tr>
-          <tr><td>自动标注 / 数据生成</td><td class="mono">label / tile</td><td class="mono">label_system</td>
-            <td>detect / pose / SAM / VLM 推理，imgz 自适应裁减</td></tr>
+          <tr><td>自动标注 / 数据生成</td><td class="mono">label / relation</td><td class="mono">label_system</td>
+            <td>detect / pose / SAM / VLM 推理，关系类别规则</td></tr>
           <tr><td>模型训练</td><td class="mono">train</td><td class="mono">train_system</td>
             <td>ultralytics 训练，每轮指标实时回传</td></tr>
           <tr><td>模型评估</td><td class="mono">evaluate</td><td class="mono">test_system</td>

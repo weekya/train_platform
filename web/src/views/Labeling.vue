@@ -186,23 +186,6 @@
           <label class="check"><input type="checkbox" v-model="form.refine" /> 用 SAM 细化轮廓</label>
         </div>
 
-        <div class="divider" />
-        <div class="row">
-          <b style="font-size: 13px">标注后按 imagz 裁减生成新数据集</b>
-          <label class="check right"><input type="checkbox" v-model="form.tile" /> 启用</label>
-        </div>
-        <div v-if="form.tile" class="form-grid mt">
-          <label class="field">裁减 imagz
-            <input type="number" v-model.number="form.tileImgsz" min="64" step="32" />
-          </label>
-          <label class="field">重叠
-            <input type="number" v-model.number="form.tileOverlap" min="0" max="0.9" step="0.05" />
-          </label>
-          <label class="field">新数据集名
-            <input v-model="form.tileName" />
-          </label>
-        </div>
-
         <div class="row mt">
           <button class="primary" :disabled="!form.dataset || busy" @click="start">
             {{ busy ? '创建中…' : '开始标注' }}
@@ -225,7 +208,7 @@
     </div>
 
     <section class="panel">
-      <div class="panel-head"><h2>最近的标注 / 裁减作业</h2><span class="spacer" />
+      <div class="panel-head"><h2>最近的标注作业</h2><span class="spacer" />
         <button class="tiny ghost" @click="navigate('jobs')">全部作业</button></div>
       <div v-if="!jobs.length" class="empty">还没有作业</div>
       <table v-else>
@@ -273,7 +256,6 @@ const form = reactive({
   device: 'auto', batch: 16, classes: '', unknown: 'skip', overwrite: false, refine: false,
   samWeights: 'FastSAM-s.pt', samImgsz: 1024, everything: false,
   vlmModelId: '', vlmUrl: '', vlmModel: '', vlmKey: '', vlmConcurrency: 4, vlmRate: 0, vlmPrompt: '',
-  tile: false, tileImgsz: 640, tileOverlap: 0.2, tileName: '',
 })
 const vlmModels = ref([])
 const vlmState = ref({ configured: false, api_key_source: '', base_url: '', model: '', model_id: '' })
@@ -418,14 +400,13 @@ function onDataset() {
   form.classes = ''
   // 数据集没有类别（用 VLM 自动发现时）：默认允许新增类别，否则模型返回的类别会被全部丢弃
   if (!(ds.classes || []).length) form.unknown = 'add'
-  if (!form.tileName) form.tileName = `${ds.name} @ ${form.tileImgsz}px`
 }
 
 async function load() {
   if (!props.projectId) return
   datasets.value = await api.datasets(props.projectId)
   models.value = await api.models(props.projectId)
-  jobs.value = (await api.jobs(props.projectId, { limit: 10 })).filter(j => j.kind === 'label' || j.kind === 'tile')
+  jobs.value = (await api.jobs(props.projectId, { limit: 10 })).filter(j => j.kind === 'label')
   catalog.value = await loadCatalog()
   const preferred = props.routeId || datasets.value[0]?.id || ''
   if (!form.dataset && preferred) { form.dataset = preferred; onDataset() }
@@ -502,15 +483,10 @@ async function start() {
       labeler, overwrite: form.overwrite, batch: form.batch,
       refine: form.refine ? { weights: form.samWeights, imgsz: form.samImgsz } : null,
     }
-    if (form.tile) {
-      body.tile = {
-        imgsz: form.tileImgsz, overlap: form.tileOverlap, name: form.tileName,
-      }
-    }
     const res = await api.runLabel(props.projectId, form.dataset, body)
     jobId.value = res.job.id
     toast(`作业已创建：${res.job.id}`, 'ok')
-    jobs.value = (await api.jobs(props.projectId, { limit: 10 })).filter(j => j.kind === 'label' || j.kind === 'tile')
+    jobs.value = (await api.jobs(props.projectId, { limit: 10 })).filter(j => j.kind === 'label')
   } catch (e) {
     toast('创建失败：' + e.message, 'err')
   } finally { busy.value = false }
@@ -519,7 +495,7 @@ async function start() {
 function onDone(info) {
   jobs.value = []
   api.jobs(props.projectId, { limit: 10 }).then(list => {
-    jobs.value = list.filter(j => j.kind === 'label' || j.kind === 'tile')
+    jobs.value = list.filter(j => j.kind === 'label')
   }).catch(() => {})
 }
 

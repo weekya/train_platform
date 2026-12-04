@@ -3,7 +3,7 @@
 
 产出：
   <out>/det/            标准 YOLO 数据集（640x640，3 类：red/green/blue 矩形）
-  <out>/large/          大图数据集（1280x960，目标很小），用于验证 imgz 自适应裁减
+  <out>/large/          大图数据集（1280x960，目标很小），用于验证小目标场景
   <out>/misc/           各种格式的图片（jpg/png/webp/bmp/tif/gif），用于验证统一转码
   <out>/pose/           带 17 关键点标注的 YOLO pose 数据集（320x320，合成"人形"）
 
@@ -127,7 +127,7 @@ def main() -> None:
         "path: .\ntrain: images/train\nval: images/val\nnc: 3\nnames:\n  0: red\n  1: green\n  2: blue\n",
         encoding="utf-8")
 
-    # ---- 大图 + 小目标（用于 imgz 自适应裁减） ----
+    # ---- 大图 + 小目标（小目标场景） ----
     large = out / "large"
     write_split(large, "train", [draw_scene((1280, 960), rng.randrange(3, 7), rng, 40, 110)
                                  for _ in range(10)])

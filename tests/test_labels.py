@@ -1,4 +1,4 @@
-"""标签层（labels.py）的纯函数测试：坐标换算、过滤、裁减时的几何变换。"""
+"""标签层（labels.py）的纯函数测试：坐标换算、过滤、几何计算。"""
 
 from __future__ import annotations
 
@@ -94,35 +94,6 @@ def test_contain_ratio():
     assert L.contain_ratio([10, 10, 20, 20], [100, 100, 200, 200]) == 0.0
     # 一半在窗口里
     assert abs(L.contain_ratio([0, 0, 10, 10], [5, 0, 100, 100]) - 0.5) < 1e-9
-
-
-# --------------------------------------------------------------------------- #
-# 裁减：整图坐标 -> 窗口局部坐标
-# --------------------------------------------------------------------------- #
-def test_crop_items_shifts_and_clips():
-    items = [{"cls": 0, "box": [50, 50, 150, 150]}]
-    out = L.crop_items(items, [100, 100, 300, 300], min_contain=0.1)
-    assert len(out) == 1
-    box = out[0]["box"]
-    # 框在窗口里应该被平移 -100 并裁到窗口边界内
-    assert box == [0.0, 0.0, 50.0, 50.0], box
-
-
-def test_crop_items_drops_mostly_outside():
-    items = [{"cls": 0, "box": [0, 0, 100, 100]}]
-    # 窗口只覆盖右下角一小块 -> 保留比例 < min_contain，丢弃
-    assert L.crop_items(items, [90, 90, 200, 200], min_contain=0.6) == []
-
-
-def test_crop_items_keeps_visible_keypoints_only():
-    items = [{"cls": 0, "box": [0, 0, 200, 200],
-              "keypoints": [[10, 10, 2], [150, 150, 2]]}]
-    out = L.crop_items(items, [100, 100, 300, 300], min_contain=0.1)
-    assert len(out) == 1
-    kps = out[0]["keypoints"]
-    assert len(kps) == 2
-    assert kps[0][2] == 0            # 窗口外的点被标成不可见
-    assert kps[1][2] == 2 and kps[1][0] == 50.0
 
 
 def test_polygon_area_and_clip():

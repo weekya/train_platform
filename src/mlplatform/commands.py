@@ -1,4 +1,4 @@
-"""命令层：把"发起一次标注/裁减/训练/评估"封装成可复用的函数。
+"""命令层：把"发起一次标注/训练/评估"封装成可复用的函数。
 
 CLI（bin/tp）和 Web API 都只调用这里，保证"网页上做的事"和"终端里做的事"完全一致：
 同样的 spec、同样的作业目录、同样的环境选择。
@@ -26,7 +26,6 @@ __all__ = [
     "ensure_runner",
     "wait_job",
     "start_label_job",
-    "start_tile_job",
     "start_train_job",
     "start_evaluate_job",
     "parse_selections",
@@ -166,7 +165,7 @@ def parse_selections(items: Iterable[str]) -> list[dict[str, Any]]:
 
 
 # --------------------------------------------------------------------------- #
-# 标注 / 裁减
+# 标注
 # --------------------------------------------------------------------------- #
 def start_label_job(
     project: Project,
@@ -178,7 +177,6 @@ def start_label_job(
     overwrite: bool = False,
     batch: int | None = None,
     refine: dict[str, Any] | None = None,
-    tile: dict[str, Any] | None = None,
     title: str | None = None,
 ) -> dict[str, Any]:
     ds = Dataset(project, dataset)
@@ -221,10 +219,6 @@ def start_label_job(
     }
     if refine:
         spec["refine"] = refine
-    if tile:
-        tiling = dict(tile)
-        tiling.setdefault("source_dataset", ds.id)
-        spec["tile"] = tiling
     # 作业级密钥（例如线上 VLM 的 Key）不写进 job.json / 日志：由实现声明要哪个环境变量，
     # 这里统一存成 0600 的 secret.json，调度器启动 worker 时注入（作业结束即删）。
     store = jobsmod.JobStore(project)
@@ -242,45 +236,6 @@ def start_label_job(
         secret_file.chmod(0o600)
         store.update(job["id"], spec=spec)
         _log.info("作业 %s 的密钥走 %s（不落 job.json）", job["id"], secret_env)
-    _log_created(job, project, spec)
-    ensure_runner(project)
-    return job
-
-
-def start_tile_job(
-    project: Project,
-    *,
-    source_dataset: str,
-    imgsz: int,
-    target_dataset: str | None = None,
-    name: str | None = None,
-    images: str | list[str] = "all",
-    overlap: float | None = None,
-    min_contain: float | None = None,
-    max_tile: int | None = None,
-    oversize: str | None = None,
-    pad_to_tile: bool = False,
-    keep_empty: bool = False,
-    title: str | None = None,
-) -> dict[str, Any]:
-    src = Dataset(project, source_dataset)
-    spec: dict[str, Any] = {
-        "source_dataset": src.id,
-        "target_dataset": target_dataset,
-        "name": name or f"{src.name} @ {int(imgsz)}px",
-        "images": images,
-        "imgsz": int(imgsz),
-        "overlap": overlap,
-        "min_contain": min_contain,
-        "max_tile": max_tile,
-        "oversize": oversize,
-        "pad_to_tile": bool(pad_to_tile),
-        "keep_empty": bool(keep_empty),
-    }
-    spec = {k: v for k, v in spec.items() if v is not None}
-    store = jobsmod.JobStore(project)
-    job = store.create("tile", spec, title=title or f"按 {imgsz}px 裁减 {src.name}",
-                       tags=[src.id])
     _log_created(job, project, spec)
     ensure_runner(project)
     return job

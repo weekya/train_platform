@@ -13,7 +13,7 @@
 - {key: epochs, label: 训练轮数, type: int, default: 100, min: 1, max: 100000, help: 训练总轮数。每轮结束都会在验证集上算一次指标，配合
     patience 可早停。}
 - {key: imgsz, label: 输入尺寸, type: int, default: 640, min: 32, max: 4096, align: 32,
-  help: 训练输入尺寸（letterbox 等比缩放+补边，不变形）。尽量接近实际部署分辨率；大图小目标建议先按 imagz 裁减，而不是把 imgsz 调得很大。}
+  help: 训练输入尺寸（letterbox 等比缩放+补边，不变形）。尽量接近实际部署分辨率；小目标多时可适当调大。}
 - {key: batch, label: 批大小, type: int, default: 16, min: -1, max: 1024, help: 每批图片数。-1
     = AutoBatch（按显存自动选）。显存不足时优先调小这个或 imgsz。}
 - {key: workers, label: 数据线程, type: int, default: 8, min: 0, max: 64, help: 数据加载线程数。受限容器里信号量不可用时，平台会自动强制为

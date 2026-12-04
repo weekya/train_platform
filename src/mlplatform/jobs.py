@@ -25,11 +25,10 @@ from .projects import Project
 
 __all__ = ["JobStore", "JobError", "KINDS", "KIND_ENV_ROLE", "STATE_LABELS", "stage_env_for"]
 
-KINDS = ("label", "tile", "relation", "train", "evaluate")
+KINDS = ("label", "relation", "train", "evaluate")
 
 KIND_ENV_ROLE = {
     "label": "label",
-    "tile": "label",
     "relation": "label",
     "train": "train",
     "evaluate": "test",
@@ -57,7 +56,7 @@ class JobError(Exception):
 
 
 def stage_env_for(kind: str) -> str:
-    """按作业类型选环境：自动标注/裁减 -> label_system，训练 -> train_system，评估 -> test_system。"""
+    """按作业类型选环境：自动标注/关系规则 -> label_system，训练 -> train_system，评估 -> test_system。"""
     role = KIND_ENV_ROLE.get(str(kind))
     if not role:
         raise JobError(f"未知作业类型: {kind}")

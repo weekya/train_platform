@@ -6,8 +6,8 @@
     dataset.json        元数据 + 图片清单 + 统计
     images/<name>.jpg   统一格式的图片（默认 jpg）
     labels/<stem>.txt   YOLO 标签，与图片同名
-    previews/<stem>.jpg 标注预览（自动标注/裁减后生成）
-    raw/<name>.<ext>    上传时的原始文件（保留以便用不同 imagz 重新裁减）
+    previews/<stem>.jpg 标注预览（自动标注/手工修改后生成）
+    raw/<name>.<ext>    上传时的原始文件（保留原始画质/画幅）
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ import shutil
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable, Sequence
 
-from PIL import Image
 
 from . import config, imaging, labels as labelmod, paths, store, viz
 from .paths import ProjectLayout
@@ -346,61 +345,6 @@ class Dataset:
         }
         self.meta.setdefault("images", []).append(entry)
         if self.autosave:
-            self.save()
-        return entry
-
-    def add_pil_image(
-        self,
-        pil: Image.Image,
-        name_hint: str,
-        split: str = "train",
-        items: Sequence[dict[str, Any]] | None = None,
-        labeled_by: str | None = None,
-        origin: dict[str, Any] | None = None,
-        make_preview: bool = True,
-        digest: str | None = None,
-        dedupe: bool = True,
-    ) -> dict[str, Any] | None:
-        """加入一张内存中的图片（裁减产物用），可同时写入标注与预览。"""
-        buf = io.BytesIO()
-        pil.save(buf, format="PNG")
-        data = buf.getvalue()
-        digest = digest or sha1_bytes(data)
-        if dedupe:
-            for entry in self.images():
-                if entry.get("sha1") == digest:
-                    return None
-        self.ensure_dirs()
-        stem = _safe_stem(name_hint)
-        name = self._unique_name(stem, digest)
-        dst = self.images_dir / name
-        info = imaging.normalize_image(
-            io.BytesIO(data), dst,
-            fmt=self.image_format,
-            quality=int(config.get("images.quality", 95)),
-            max_side=int(config.get("images.max_side", 0) or 0),
-        )
-        entry = {
-            "name": name,
-            "split": self._resolve_split(split, digest),
-            "width": info["width"],
-            "height": info["height"],
-            "bytes": info["bytes"],
-            "sha1": digest,
-            "labels": 0,
-            "per_class": {},
-            "labeled_by": labeled_by,
-            "labeled_at": None,
-            "preview": None,
-            "raw": None,
-            "origin": origin or None,
-            "created_at": utcnow(),
-        }
-        self.meta.setdefault("images", []).append(entry)
-        if items is not None:
-            self.write_image_labels(name, items, labeled_by=labeled_by, make_preview=make_preview,
-                                    save=False)
-        elif self.autosave:
             self.save()
         return entry
 

@@ -161,7 +161,7 @@ def test_evaluate_rejects_missing_dataset():
 
 
 # --------------------------------------------------------------------------- #
-# 关系规则 / 裁减
+# 关系规则
 # --------------------------------------------------------------------------- #
 def test_relation_job_validates_rules():
     project = support.make_project()
@@ -174,9 +174,3 @@ def test_relation_job_validates_rules():
         raise AssertionError("非法关系规则必须报错")
 
 
-def test_tile_job_creates_target_dataset_later():
-    project = support.make_project()
-    ds, _ = support.make_dataset(project, sizes=[(1024, 768)] * 2)
-    job = commands.start_tile_job(project, source_dataset=ds.id, imgsz=320, name="裁减后")
-    spec = JobStore(project).get(job["id"])["spec"]
-    assert spec["source_dataset"] == ds.id and int(spec["imgsz"]) == 320

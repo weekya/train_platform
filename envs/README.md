@@ -6,7 +6,7 @@
 | 环境 | 角色 | 用途 | 关键依赖 |
 |---|---|---|---|
 | `main_system` | 启动系统 | FastAPI / 调度器 / CLI | fastapi、uvicorn、python-multipart、torch、ultralytics |
-| `label_system` | 自动标注 / 数据生成 | detect / pose / SAM / VLM + imgz 裁减 | torch、ultralytics、pillow、requests |
+| `label_system` | 自动标注 / 数据生成 | detect / pose / SAM / VLM 推理 + 关系类别规则 | torch、ultralytics、pillow、requests |
 | `train_system` | 模型训练 | ultralytics 训练 | torch、ultralytics、matplotlib |
 | `test_system` | 模型评估 | val 指标 / 曲线 / 预测可视化 | torch、ultralytics、matplotlib |
 

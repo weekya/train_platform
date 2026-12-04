@@ -66,7 +66,7 @@
           </button>
           <button class="row" style="justify-content: flex-start" @click="navigate('label')">
             <span style="font-size: 18px">②</span><span class="grow" style="text-align: left">自动标注（detect / SAM / pose / VLM）</span>
-            <span class="faint small">按 imagz 裁减 →</span>
+            <span class="faint small">类别映射 / 预览图 →</span>
           </button>
           <button class="row" style="justify-content: flex-start" @click="navigate('train')">
             <span style="font-size: 18px">③</span><span class="grow" style="text-align: left">选择数据集与模型开始训练</span>

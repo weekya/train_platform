@@ -4,7 +4,7 @@
 - Web 端口、并发、上传限制
 - 图片统一转码格式
 - 各阶段默认使用的 conda 环境名
-- 训练 / 标注 / 裁减的默认参数
+- 训练 / 标注的默认参数
 - VLM 标注服务的连接方式（OpenAI 兼容接口）
 """
 
@@ -57,17 +57,6 @@ DEFAULTS: dict[str, Any] = {
             "preview": True,
             "preview_max_side": 1400,
             "batch": 32,
-        },
-        "tiling": {
-            "enabled": True,
-            "default_imgsz": 640,
-            "overlap": 0.2,
-            "min_contain": 0.6,
-            "max_tile": 1536,
-            "align": 32,
-            "oversize": "expand",  # expand | downscale | skip
-            "pad_to_tile": False,
-            "min_tile": 64,
         },
         "training": {
             "default_model": "yolo11n.pt",
@@ -334,9 +323,6 @@ def validate() -> list[str]:
     fmt = str(get("images.format", "jpg")).lower()
     if fmt not in {"jpg", "jpeg", "png", "webp"}:
         problems.append(f"images.format 不支持: {fmt}（可选 jpg/png/webp）")
-    oversize = str(get("tiling.oversize", "expand")).lower()
-    if oversize not in {"expand", "downscale", "skip"}:
-        problems.append(f"tiling.oversize 不支持: {oversize}")
     problems.extend(_validate_logging())
     return problems
 

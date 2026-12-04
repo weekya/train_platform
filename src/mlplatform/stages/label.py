@@ -18,8 +18,7 @@
       },
       "refine": {"weights": "FastSAM-s.pt", "imgsz": 1024},   # 可选：用 SAM 细化轮廓
       "overwrite": false,
-      "batch": 16,
-      "tile": {...}                          # 可选：标完直接按 imagz 裁减生成新数据集
+      "batch": 16
     }
 """
 
@@ -42,7 +41,6 @@ from ..labelers import (
 from ..labelers.sam import SamRefiner
 from ..models_store import resolve_model_ref
 from .common import StageContext, bootstrap_stage
-from .tiling import tile_dataset
 
 __all__ = ["run"]
 
@@ -312,11 +310,4 @@ def run(ctx: StageContext) -> dict[str, Any]:
                 f"{usage.get('total_tokens', 0)} tokens")
     ctx.log(f"标注完成：{counters['labeled']} 张有目标，{counters['empty']} 张无目标，"
             f"共 {counters['items']} 个标注，失败 {counters['failed']} 张，跳过 {skipped} 张")
-
-    tile_spec = spec.get("tile")
-    if tile_spec:
-        ctx.log("开始按 imagz 自适应裁减生成新数据集…")
-        tiling = tile_dataset(ctx, ds, dict(tile_spec), images=ds.selected("all"))
-        result["tiling"] = tiling
-        result["target_dataset"] = tiling.get("target_dataset")
     return result

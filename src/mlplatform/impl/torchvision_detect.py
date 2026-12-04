@@ -7,7 +7,10 @@
 ============  =====================================  ==================================
 加载          ``YOLO(path)``                          ``model.load_state_dict(...)``
 推理          ``model.predict(source=..., ...)``      ``model(tensor)`` + ``torch.no_grad()``
-预处理        框架内部（letterbox）                   自己写（Resize + ToTensor + Normalize）
+预处理        框架内部（letterbox 等比 + 补边）       框架内部（``model.transform``：归一化 +
+                                                      min_size/max_size 或 fixed_size 缩放）
+自己负责      ——                                      只做 ``ToTensor``（0-255 -> 0-1）
+坐标还原      letterbox 的 scale 由框架逆算            ``transform.postprocess`` 直接回原图像素
 后处理        NMS 在框架内                            FasterRCNN 内置；SSDLite 也内置
 输出          ``Results`` 对象                         ``[{"boxes","scores","labels"}]``
 类别          checkpoint 里的 names                    COCO 91 类索引（含空洞）
@@ -34,6 +37,7 @@ from typing import Any, Iterable
 from .. import paths
 from ..labelers.base import LabelerError
 from .base import LabelJob
+from .framework.tensor import to_model_input
 from .framework.ultralytics import UltralyticsBackend
 
 __all__ = ["Backend", "TorchvisionLabeler"]
@@ -42,7 +46,7 @@ __all__ = ["Backend", "TorchvisionLabeler"]
 MODELS: dict[str, dict[str, Any]] = {
     "ssdlite320": {
         "builder": "ssdlite320_mobilenet_v3_large",
-        "weights": "ssdlite320_mobilenet_v3_large_coco-a79551b2.pth",
+        "weights": "ssdlite320_mobilenet_v3_large_coco-a79551df.pth",
         "imgsz": 320,
     },
     "fasterrcnn-mnv3": {
@@ -127,6 +131,7 @@ class TorchvisionLabeler:
         self.model.eval()
         self.model.to(self.device)
         self.names = COCO_NAMES  # 模型类别 id -> 名字
+        self._apply_imgsz(imgsz)  # imgsz 交给框架内部预处理，见方法说明
 
     # ------------------------------------------------------------------ #
     @staticmethod
@@ -162,19 +167,45 @@ class TorchvisionLabeler:
         return model
 
     # ------------------------------------------------------------------ #
+    def _apply_imgsz(self, imgsz: int | None) -> None:
+        """把平台 imgsz 接到**框架内部**的预处理上（缩放由 ``model.transform`` 负责）。
+
+        * ``fixed_size`` 非空（SSDLite 系列）：输入尺寸由模型架构固定，改 min/max 无效，
+          这里只把实际尺寸对齐到固定值，并在用户传了别的值时给出告警；
+        * 否则改 ``transform.min_size`` / ``max_size``（保持模型原本的长宽比上限）。
+        """
+        tf = getattr(self.model, "transform", None)
+        min_size = getattr(tf, "min_size", None)
+        max_size = getattr(tf, "max_size", None)
+        fixed = getattr(tf, "fixed_size", None)
+        base = int(min_size[0]) if isinstance(min_size, (list, tuple)) and min_size else 800
+
+        if fixed:
+            size = int(fixed[0]) if isinstance(fixed, (list, tuple)) else int(fixed)
+            self.imgsz = size
+            if imgsz and int(imgsz) != size:
+                self.warnings.append(
+                    f"{self.model_name} 的输入尺寸由模型固定为 {size}×{size}"
+                    f"（transform.fixed_size），传入的 imgsz={int(imgsz)} 已忽略")
+            return
+
+        target = int(imgsz or base)
+        if tf is not None:
+            ratio = (float(max_size) / float(base)) if max_size and base else 1333 / 800.0
+            tf.min_size = (target,)
+            tf.max_size = int(round(target * ratio))
+        self.imgsz = target
+
+    # ------------------------------------------------------------------ #
     def _predict_one(self, image_path: Path) -> list[dict[str, Any]]:
         import torch
         from PIL import Image
-        from torchvision import transforms
 
         image = Image.open(str(image_path)).convert("RGB")
         width, height = image.size
-        tf = transforms.Compose([
-            transforms.Resize((self.imgsz, self.imgsz)),
-            transforms.ToTensor(),
-            transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-        ])
-        tensor = tf(image).to(self.device).unsqueeze(0)
+        # 只做 0-255 -> 0-1（见 framework/tensor.py 的约定）：归一化与缩放都交给
+        # model.transform（GeneralizedRCNNTransform），坐标还原交给它 postprocess。
+        tensor = to_model_input(image, self.device)
         with torch.no_grad():
             outputs = self.model(tensor)
         out = outputs[0] if isinstance(outputs, (list, tuple)) else outputs
@@ -184,8 +215,7 @@ class TorchvisionLabeler:
         if boxes is None:
             return []
 
-        # 模型在 imgsz×imgsz 上推理 -> 坐标按比例还原到原图（像素坐标，不做拉伸变形以外的假设）
-        sx, sy = width / float(self.imgsz), height / float(self.imgsz)
+        # 框已由 model.transform.postprocess 还原到**原图像素坐标**，不需要再按输入尺寸换算
         items: list[dict[str, Any]] = []
         for box, score, label in zip(boxes.tolist(), scores.tolist(), labels.tolist()):
             if float(score) < self.conf:
@@ -194,9 +224,13 @@ class TorchvisionLabeler:
             if not name:                        # COCO 的空洞类别直接丢弃
                 continue
             x1, y1, x2, y2 = box
+            x1, y1 = max(0.0, min(float(width), x1)), max(0.0, min(float(height), y1))
+            x2, y2 = max(0.0, min(float(width), x2)), max(0.0, min(float(height), y2))
+            if x2 - x1 < 1 or y2 - y1 < 1:
+                continue
             items.append({
                 "cls": int(label),
-                "box": [x1 * sx, y1 * sy, x2 * sx, y2 * sy],
+                "box": [x1, y1, x2, y2],
                 "conf": round(float(score), 4),
             })
         return items
